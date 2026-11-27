@@ -1,0 +1,95 @@
+name: Build Taayf APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Prepare web app
+        run: |
+          mkdir -p www
+          cp fasl_v66.html www/index.html
+
+      - name: Create Capacitor project
+        run: |
+          cat > package.json <<'EOF'
+          {
+            "name": "taayf-app",
+            "version": "1.0.0",
+            "private": true,
+            "scripts": {
+              "build": "echo build"
+            },
+            "dependencies": {
+              "@capacitor/core": "^7.4.3",
+              "@capacitor/android": "^7.4.3"
+            },
+            "devDependencies": {
+              "@capacitor/cli": "^7.4.3",
+              "@capacitor/assets": "^3.0.5"
+            }
+          }
+          EOF
+
+          npm install
+
+      - name: Initialize Capacitor
+        run: |
+          npx cap init "Taayf" "com.taayf.app" --web-dir www
+          npx cap add android
+
+      - name: Prepare app icon
+        run: |
+          mkdir -p assets
+
+          ICON=$(find . -maxdepth 1 -type f \
+            \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" \) \
+            | head -n 1)
+
+          if [ -n "$ICON" ]; then
+            cp "$ICON" assets/icon-only.png
+            cp "$ICON" assets/icon-foreground.png
+          else
+            echo "No app icon found"
+            exit 1
+          fi
+
+      - name: Generate Android icons
+        run: |
+          npx capacitor-assets generate --android
+
+      - name: Sync Android
+        run: |
+          npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: taayf-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
